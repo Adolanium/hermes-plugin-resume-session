@@ -47,6 +47,11 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     show_p.add_argument("--cwd", default=None, help="Working directory (default: process cwd)")
     show_p.add_argument("--within-min", type=int, default=0, help="Only sessions within N minutes")
     show_p.add_argument("--max-tool-chars", type=int, default=300)
+    show_p.add_argument(
+        "--compact",
+        action="store_true",
+        help="Print the pick-up card only (same shape as the agent tool default)",
+    )
     show_p.add_argument("--json", action="store_true", help="Print structured JSON")
 
     subs.add_parser("doctor", help="Check session data paths and reader health")
@@ -111,13 +116,56 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 
 def cmd_show(args: argparse.Namespace) -> int:
+    """Show one session.
+
+    Defaults to the classic human inert transcript (operators digging in).
+    ``--compact`` prints the same pick-up card the agent tools return.
+    ``--json`` dumps structured data (compact card when ``--compact``, else full).
+    """
     source = args.source
     cwd = _cwd(args)
+    compact = bool(getattr(args, "compact", False))
+
     try:
+        if compact or args.json:
+            from . import handlers as handlers_mod
+
+            detail = "compact" if compact else "full"
+            payload = handlers_mod._show_for(
+                source,
+                {
+                    "ref": args.ref,
+                    "cwd": cwd,
+                    "within_min": args.within_min,
+                    "max_tool_chars": args.max_tool_chars,
+                    "detail": detail,
+                },
+            )
+            if not payload.get("ok", True) and payload.get("ok") is False:
+                # handlers wrap errors in the tool decorator only. _show_for raises.
+                pass
+            if args.json:
+                print(json.dumps(payload, indent=2, ensure_ascii=True))
+                return 0
+            card = payload.get("pickup_card") or ""
+            print(card)
+            warnings = payload.get("warnings") or []
+            if warnings:
+                print()
+                print("warnings:")
+                for item in warnings[:6]:
+                    if isinstance(item, dict):
+                        print(f"  - {item.get('message') or item}")
+                    else:
+                        print(f"  - {item}")
+            return 0
+
         candidate = reader_mod.resolve_session(
             source, args.ref, cwd, args.within_min
         )
         result = reader_mod.read_resolved_session(candidate, args.max_tool_chars)
+        print(reader_mod.render_human(result), end="")
+        return 0
     except reader_mod.AmbiguousReference as exc:
         _say(f"error: {exc}")
         _say("Matches (choose a native id or path):")
@@ -130,11 +178,6 @@ def cmd_show(args: argparse.Namespace) -> int:
     except reader_mod.ReaderError as exc:
         _say(f"error: {exc}")
         return 2
-    if args.json:
-        print(json.dumps(result, indent=2, ensure_ascii=True))
-    else:
-        print(reader_mod.render_human(result), end="")
-    return 0
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:

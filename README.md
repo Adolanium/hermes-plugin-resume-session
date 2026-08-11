@@ -20,6 +20,28 @@ Install clones the plugin, enables it, and drops the three slash skills under `$
 
 ---
 
+## Demo
+
+Hermes TUI on a real project. Type `/resume-claude`, quiet tools, pick-up card. No pitch, just the flow.
+
+![hermes resume-session demo](docs/demo.gif)
+
+[mp4](https://github.com/Adolanium/hermes-plugin-resume-session/releases/download/demo/demo.mp4)
+
+Replay the CLI path anytime:
+
+```powershell
+pwsh scripts/demo-cli.ps1 -Project C:\path\to\your\project
+```
+
+Or by hand (same card shape as the agent tool):
+
+```bash
+hermes resume-session show claude latest --cwd . --compact
+```
+
+---
+
 ## Try it
 
 After install, open the project folder you used in the other agent, then either slash or terminal:
@@ -27,9 +49,9 @@ After install, open the project folder you used in the other agent, then either 
 ```bash
 hermes resume-session doctor
 hermes resume-session list claude --cwd /path/to/project
-hermes resume-session show claude latest --cwd /path/to/project
+hermes resume-session show claude latest --cwd /path/to/project --compact
 hermes resume-session list codex --cwd /path/to/project
-hermes resume-session show cursor latest --cwd /path/to/project
+hermes resume-session show cursor latest --cwd /path/to/project --compact
 ```
 
 In chat (agent turn, normal assistant bubble):
