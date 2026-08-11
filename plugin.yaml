@@ -1,0 +1,17 @@
+name: resume-session
+version: 0.3.1
+manifest_version: 1
+description: >-
+  Resume work from recent Claude Code, Codex, or Cursor sessions. Lists and
+  loads foreign transcripts as untrusted inert history, then guides a safe
+  handoff into the current Hermes conversation.
+author: port of Grok resume-claude / resume-codex / resume-cursor skills
+kind: standalone
+
+provides_tools:
+  - resume_claude_list
+  - resume_claude_show
+  - resume_codex_list
+  - resume_codex_show
+  - resume_cursor_list
+  - resume_cursor_show
