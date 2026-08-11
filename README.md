@@ -1,8 +1,10 @@
 # hermes-plugin-resume-session
 
+Hit the wall mid-project? Rate limit, five-hour lockout, dead context window, or you just want a different agent for the next stretch. Your Claude Code / Codex / Cursor session is still on disk. This plugin makes Hermes pick it up without you rewriting the brief.
+
 Cross-agent resume for [Hermes Agent](https://github.com/NousResearch/hermes-agent). Six tools, three skills, a CLI. One line to install, one to remove. Nothing in Hermes core is touched.
 
-You left work mid-flight in **Claude Code**, **Codex**, or **Cursor**. Open Hermes in the same project. Type `/resume-claude` (or codex / cursor). Hermes loads local session data as untrusted inert history, verifies the repo, and answers with a short pick-up card. Not a novel. Not a transcript dump. Enough to keep going.
+Open the same project in Hermes and type `/resume-claude` (or `/resume-codex` / `/resume-cursor`). Hermes reads the foreign transcript as untrusted inert history, checks the repo, and answers with a short pick-up card. Not a paste of the whole chat. Not "start over and hope you remember." Enough to keep shipping.
 
 No API keys. The reader is Python stdlib only.
 
