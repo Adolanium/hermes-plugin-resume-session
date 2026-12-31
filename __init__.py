@@ -11,15 +11,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from pathlib import Path
-from typing import Any
 
-from . import handlers, schemas
+from hermes_sdk import Plugin, SetupContext
+
+from . import cli, handlers, schemas
 from .runtime import SOURCES
+from .sdk_tools import declare
+from .skill_install import install_slash_skills
 
 logger = logging.getLogger(__name__)
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 TOOLSET = "resume-session"
 
@@ -39,59 +41,40 @@ _PLUGIN_SKILL_DESCRIPTIONS = {
 }
 
 
-def _register_plugin_skills(ctx: Any) -> None:
-    skills_dir = Path(__file__).parent / "skills"
-    if not skills_dir.is_dir():
-        return
-    for child in sorted(skills_dir.iterdir()):
-        skill_file = child / "SKILL.md"
-        if not skill_file.exists():
-            continue
-        try:
-            ctx.register_skill(
-                child.name,
-                skill_file,
-                description=_PLUGIN_SKILL_DESCRIPTIONS.get(child.name, ""),
-            )
-        except Exception as exc:
-            logger.warning("resume-session: skill %s not registered: %s", child.name, exc)
+plugin = Plugin()
+
+for _name, _handler in _HANDLERS.items():
+    declare(
+        plugin,
+        schemas.ALL_SCHEMAS[_name],
+        _handler,
+        toolset=TOOLSET,
+        emoji=schemas.EMOJI.get(_name, "↪️"),
+    )
+
+for _name, _description in _PLUGIN_SKILL_DESCRIPTIONS.items():
+    plugin.skill(_name, f"skills/{_name}/SKILL.md", _description)
+
+plugin.cli_command(
+    "resume-session", "Resume Claude/Codex/Cursor sessions: list, show, doctor"
+)(cli.usage)
+plugin.cli_command(
+    "resume-session list", "List sessions for a cwd", arguments=cli.LIST_ARGUMENTS
+)(cli.cmd_list)
+plugin.cli_command(
+    "resume-session show", "Load one session", arguments=cli.SHOW_ARGUMENTS
+)(cli.cmd_show)
+plugin.cli_command(
+    "resume-session doctor", "Check session data paths and reader health"
+)(cli.cmd_doctor)
 
 
-def register(ctx: Any) -> None:
-    for name, handler in _HANDLERS.items():
-        ctx.register_tool(
-            name=name,
-            toolset=TOOLSET,
-            schema=schemas.ALL_SCHEMAS[name],
-            handler=handler,
-            emoji=schemas.EMOJI.get(name, "↪️"),
-        )
-
-    _register_plugin_skills(ctx)
-
+@plugin.setup
+def _setup(ctx: SetupContext) -> None:
     try:
-        from .skill_install import install_slash_skills
-
-        install_slash_skills(force=True)
+        install_slash_skills(ctx.services.profile_home / "skills", force=True)
     except Exception as exc:
         logger.warning("resume-session: slash skills not installed: %s", exc)
-
-    try:
-        from .cli import build_parser, run_command
-
-        ctx.register_cli_command(
-            name="resume-session",
-            help="Resume Claude/Codex/Cursor sessions: list, show, doctor",
-            setup_fn=build_parser,
-            handler_fn=run_command,
-            description=(
-                "List and load foreign coding-agent sessions as untrusted inert "
-                "history. Sources: claude, codex, cursor. "
-                "Start with 'hermes resume-session doctor'."
-            ),
-        )
-    except Exception as exc:
-        logger.warning("resume-session: CLI not registered: %s", exc)
 
     logger.info(
         "resume-session plugin ready: sources=%s tools=%d",

@@ -8,41 +8,11 @@ from pathlib import Path
 import hermes_plugin_resume_session as plugin
 import yaml
 from hermes_plugin_resume_session import handlers, schemas
+from hermes_sdk.commands import CliCommand, Skill, SlashCommand
+from hermes_sdk.testing import FakeServices, TestHost
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1]
 SOURCES = ("claude", "codex", "cursor")
-
-
-class FakeContext:
-    def __init__(self):
-        self.tools = {}
-        self.hooks = {}
-        self.skills = {}
-        self.cli_commands = {}
-        self.commands = {}
-
-    def register_tool(self, name, toolset, schema, handler, check_fn=None, emoji="", **kw):
-        assert name not in self.tools
-        self.tools[name] = {
-            "toolset": toolset,
-            "schema": schema,
-            "handler": handler,
-            "check_fn": check_fn,
-            "emoji": emoji,
-        }
-
-    def register_hook(self, hook_name, callback):
-        self.hooks.setdefault(hook_name, []).append(callback)
-
-    def register_skill(self, name, path, description=""):
-        assert Path(path).exists()
-        self.skills[name] = {"path": path, "description": description}
-
-    def register_cli_command(self, name, help, setup_fn, handler_fn=None, description=""):
-        self.cli_commands[name] = {"setup_fn": setup_fn, "handler_fn": handler_fn}
-
-    def register_command(self, name, handler, description="", args_hint=""):
-        self.commands[name] = {"handler": handler, "args_hint": args_hint}
 
 
 def test_manifest():
@@ -53,25 +23,35 @@ def test_manifest():
         assert f"resume_{source}_show" in data["provides_tools"]
 
 
-def test_register_wires_tools_and_surfaces(tmp_path, monkeypatch):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes-home"))
-    (tmp_path / "hermes-home").mkdir()
+def _names(kind):
+    return {item.name for item in plugin.plugin.extensions if isinstance(item, kind)}
 
-    ctx = FakeContext()
-    plugin.register(ctx)
-    assert set(ctx.tools) == set(plugin._HANDLERS)
-    assert len(ctx.tools) == 6
-    assert {t["toolset"] for t in ctx.tools.values()} == {"resume-session"}
-    for name, entry in ctx.tools.items():
-        assert entry["schema"]["name"] == name
-        assert entry["schema"]["description"].strip()
-        params = entry["schema"]["parameters"]
+
+def test_plugin_wires_tools_and_surfaces(tmp_path):
+    (tmp_path / "hermes-home").mkdir()
+    with TestHost(plugin.plugin, services=FakeServices(profile_home=tmp_path / "hermes-home")):
+        pass
+
+    tools = {tool.name: tool for tool in plugin.plugin.tools}
+    assert set(tools) == set(plugin._HANDLERS)
+    assert len(tools) == 6
+    assert {t.toolset for t in tools.values()} == {"resume-session"}
+    for name, tool in tools.items():
+        assert tool.emoji == schemas.EMOJI[name]
+        assert schemas.ALL_SCHEMAS[name]["name"] == name
+        assert tool.schema["description"].strip()
+        assert tool.schema["description"] == schemas.ALL_SCHEMAS[name]["description"]
+        params = tool.schema["parameters"]
         assert params["type"] == "object"
+        assert params == schemas.ALL_SCHEMAS[name]["parameters"]
     for skill_name in ("resume-claude", "resume-codex", "resume-cursor"):
-        assert skill_name in ctx.skills
-    assert "resume-session" in ctx.cli_commands
-    assert "resume-session" not in ctx.commands
-    assert "resume-claude" not in ctx.cli_commands
+        assert skill_name in _names(Skill)
+    assert "resume-session" in _names(CliCommand)
+    assert "resume-session" not in _names(SlashCommand)
+    assert "resume-claude" not in _names(CliCommand)
+    for item in plugin.plugin.extensions:
+        if isinstance(item, Skill):
+            assert item.resolve(PLUGIN_DIR).is_file()
 
     for skill_name in ("resume-claude", "resume-codex", "resume-cursor"):
         skill_dest = tmp_path / "hermes-home" / "skills" / skill_name / "SKILL.md"
@@ -144,14 +124,15 @@ def test_list_handlers_return_json():
         assert payload.get("tool") == source
 
 
-def test_show_default_is_compact_without_turns():
-    # Real Claude data under hermes-agent cwd if present; else empty-session error is ok.
-    cwd = r"C:\Developer\Hermes\hermes-agent"
-    payload = json.loads(handlers.resume_claude_show({"cwd": cwd}))
-    if not payload.get("ok"):
-        # No session for that cwd in this environment.
-        assert payload.get("error_kind") in {"reader", "ambiguous"}
-        return
+def test_show_without_a_session_is_a_reader_error(tmp_path):
+    payload = json.loads(handlers.resume_claude_show({"cwd": str(tmp_path)}))
+    assert payload.get("ok") is False
+    assert payload.get("error_kind") == "reader"
+
+
+def test_show_default_is_compact_without_turns(claude_project):
+    payload = json.loads(handlers.resume_claude_show({"cwd": claude_project}))
+    assert payload.get("ok") is True
     assert payload.get("detail") == "compact"
     assert "turns" not in payload
     assert payload.get("pickup_card")
@@ -164,15 +145,57 @@ def test_show_default_is_compact_without_turns():
     assert "SILENT until Disk" in payload.get("note", "")
 
 
-def test_show_full_includes_turns_when_session_exists():
-    cwd = r"C:\Developer\Hermes\hermes-agent"
-    compact = json.loads(handlers.resume_claude_show({"cwd": cwd}))
-    if not compact.get("ok"):
-        return
+def test_show_full_includes_turns_when_session_exists(claude_project):
     full = json.loads(
-        handlers.resume_claude_show({"cwd": cwd, "detail": "full"})
+        handlers.resume_claude_show({"cwd": claude_project, "detail": "full"})
     )
     assert full.get("ok") is True
     assert full.get("detail") == "full"
     assert isinstance(full.get("turns"), list)
+    assert len(full["turns"]) == 4
     assert "detail" in schemas.ALL_SCHEMAS["resume_claude_show"]["parameters"]["properties"]
+
+
+def test_tool_calls_through_the_sdk(claude_project):
+    with TestHost(plugin.plugin) as host:
+        listed = json.loads(host.call_tool("resume_claude_list", {"cwd": claude_project}))
+        assert [row["title"] for row in listed["sessions"]] == [
+            "Fix the auth middleware in ./src/auth.py"
+        ]
+        # Numbers sent as text and an unset optional value keep working.
+        shown = json.loads(
+            host.call_tool(
+                "resume_claude_show",
+                {"cwd": claude_project, "within_min": "", "max_tool_chars": "5", "detail": "full"},
+            )
+        )
+        assert shown["turns"][2]["tool_results"][0]["content"] == "old o..."
+
+
+def test_terminal_commands(claude_project, tmp_path):
+    def run(name, *args):
+        host.echoed.clear()
+        result = host.run_command(name, list(args))
+        return result.status, "\n".join([*host.echoed, result.text]).strip()
+
+    with TestHost(plugin.plugin) as host:
+        assert run("resume-session")[0] == 2
+        assert run("resume-session")[1].endswith("hermes resume-session doctor")
+
+        status, text = run("resume-session list", "claude", "--cwd", claude_project)
+        assert status == 0
+        assert "bda9f593-0000-4000-8000-000000000001" in text and "[claude-code]" in text
+        status, text = run("resume-session list", "codex", "--cwd", claude_project)
+        assert (status, text) == (0, f"No codex sessions found for {claude_project}")
+
+        status, text = run("resume-session show", "claude", "--cwd", claude_project)
+        assert status == 0 and "Fixed [/auth], tests pass." in text
+        status, text = run("resume-session show", "claude", "--cwd", claude_project, "--compact")
+        assert status == 0 and text.startswith("**Resume**")
+        status, text = run("resume-session show", "claude", "auth", "--cwd", claude_project, "--json")
+        assert status == 0 and json.loads(text)["detail"] == "full"
+        status, text = run("resume-session show", "claude", "zzz", "--cwd", claude_project)
+        assert status == 2 and text.startswith("error: ")
+
+        status, text = run("resume-session doctor")
+        assert status == 0 and text.endswith("doctor: ok")
