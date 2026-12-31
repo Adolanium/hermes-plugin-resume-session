@@ -1,7 +1,7 @@
 ---
 name: resume-claude
 description: Resume work from a recent Claude Code session.
-version: 0.3.1
+version: 0.3.2
 author: hermes-plugin-resume-session
 license: MIT
 platforms: [linux, macos, windows]

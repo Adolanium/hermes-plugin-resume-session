@@ -29,29 +29,8 @@ def _reader_src() -> Path:
     return _plugin_dir() / "scripts" / "session_reader.py"
 
 
-def hermes_skills_root() -> Path | None:
-    try:
-        from hermes_constants import get_hermes_home
-
-        return Path(get_hermes_home()) / "skills"
-    except Exception:
-        pass
-    import os
-
-    env_home = os.environ.get("HERMES_HOME", "").strip()
-    if env_home:
-        return Path(env_home).expanduser() / "skills"
-    home = Path.home() / ".hermes" / "skills"
-    return home if home.parent.is_dir() else None
-
-
-def install_slash_skills(*, force: bool = True) -> list[Path]:
-    """Copy all packaged resume skills into Hermes' user skills dir."""
-    root = hermes_skills_root()
-    if root is None:
-        logger.warning("resume-session: could not resolve Hermes skills directory")
-        return []
-
+def install_slash_skills(root: Path, *, force: bool = True) -> list[Path]:
+    """Copy all packaged resume skills into Hermes' user skills dir, ``root``."""
     reader = _reader_src()
     if not reader.is_file():
         logger.warning("resume-session: session_reader missing at %s", reader)
@@ -62,19 +41,7 @@ def install_slash_skills(*, force: bool = True) -> list[Path]:
         dest = _install_one(root, name, reader, force=force)
         if dest is not None:
             installed.append(dest)
-
-    if installed:
-        _reload_skill_commands()
     return installed
-
-
-def install_slash_skill(*, force: bool = True) -> Path | None:
-    """Back-compat alias: install all skills, return resume-claude dest if any."""
-    installed = install_slash_skills(force=force)
-    for path in installed:
-        if path.name == "resume-claude":
-            return path
-    return installed[0] if installed else None
 
 
 def _install_one(
@@ -110,12 +77,3 @@ def _install_one(
 
     logger.info("resume-session: installed slash skill at %s", dest)
     return dest
-
-
-def _reload_skill_commands() -> None:
-    try:
-        from agent.skill_commands import reload_skills
-
-        reload_skills()
-    except Exception:
-        logger.debug("resume-session: skill reload skipped", exc_info=True)

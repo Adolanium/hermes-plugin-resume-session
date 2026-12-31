@@ -6,7 +6,7 @@ Cross-agent resume for [Hermes Agent](https://github.com/NousResearch/hermes-age
 
 Open the same project in Hermes and type `/resume-claude` (or `/resume-codex` / `/resume-cursor`). Hermes reads the foreign transcript as untrusted inert history, checks the repo, and answers with a short pick-up card. Not a paste of the whole chat. Not "start over and hope you remember." Enough to keep shipping.
 
-No API keys. The reader is Python stdlib only.
+Needs Hermes 1.1.0 or later. No API keys. The reader is Python stdlib only.
 
 ```bash
 hermes plugins install Adolanium/hermes-plugin-resume-session --enable
@@ -16,7 +16,7 @@ hermes plugins install Adolanium/hermes-plugin-resume-session --enable
 hermes plugins remove resume-session
 ```
 
-Install clones the plugin, enables it, and drops the three slash skills under `$HERMES_HOME/skills/`. Restart the gateway if one is running. Tools show up everywhere at once (desktop, CLI, TUI, gateway, ACP, cron) because every Hermes frontend shares the same tool registry.
+Install clones the plugin, enables it, and drops the three slash skills under `$HERMES_HOME/skills/`. A running gateway loads it right away, or Hermes tells you to restart. `remove` leaves the three skill folders behind, so delete `resume-claude`, `resume-codex` and `resume-cursor` from `$HERMES_HOME/skills/` yourself. Tools show up everywhere at once (desktop, CLI, TUI, gateway, ACP, cron) because every Hermes frontend shares the same tool registry.
 
 ---
 
@@ -69,7 +69,7 @@ Matching is by **project cwd**. Empty list usually means that agent was not work
 |---|---|
 | Claude Code | `~/.claude/` or `CLAUDE_CONFIG_DIR` |
 | Codex | `~/.codex/` or `CODEX_HOME` (compressed rollouts need `zstd` on PATH) |
-| Cursor | CLI + Desktop stores the reader discovers |
+| Cursor | `~/.cursor/` and the Cursor app's `state.vscdb` |
 
 ```
 $ hermes resume-session doctor
@@ -84,6 +84,18 @@ cursor: discovery via list probe (CLI + Desktop stores)
   cursor sessions for cwd: 0
 doctor: ok
 ```
+
+---
+
+## What it reads and writes
+
+The plugin reads other tools' files on your machine. Know this before you install it:
+
+- **Reads:** the folders in the table above, and nothing until a tool, slash skill or terminal command of this plugin runs. To find the sessions of one project it opens every Claude Code transcript, and every Codex rollout when Codex has no usable session database. Only sessions of the requested folder are listed. A native session id can load a session of any folder, and `ref` can be a path to a transcript file anywhere on the disk.
+- **Goes to your model:** the card or the full turns become part of the chat, so the model provider you use in Hermes gets them. A transcript can hold secrets that were pasted or printed in that session. The plugin does not remove them.
+- **Not read:** logins and keys of these tools. Cursor's `state.vscdb` also holds Cursor's login. The plugin queries only the chat tables in it.
+- **Writes:** only `$HERMES_HOME/skills/resume-{claude,codex,cursor}`. Every load of the plugin writes these files again, so your own edits there are lost. The other tools' files are opened read-only.
+- **Runs:** `zstd -dc` for compressed Codex rollouts. No other program, no network access, no telemetry.
 
 ---
 
@@ -117,7 +129,7 @@ Six tools, one `resume-session` toolset. List is for choice. Show is for pick-up
 | Arg | Default | Notes |
 |---|---|---|
 | `ref` | latest for cwd | Native id, path, free-text title, empty, or `latest` |
-| `cwd` | process cwd | Project directory the foreign session was in |
+| `cwd` | process cwd | Project directory the foreign session was in. With `plugins.isolation: host` the default is the Hermes home, so pass it |
 | `detail` | `compact` | `full` includes turns for deep recall only |
 | `within_min` | 0 | Optional recency filter |
 | `max_tool_chars` | 300 | Cap on inert tool previews when `detail=full` |
@@ -224,7 +236,7 @@ Three slash skills ship with the plugin and install into the user skills tree on
 - `resume-codex` for Codex CLI / VS Code
 - `resume-cursor` for Cursor CLI / Desktop
 
-They are also registered as plugin skills (`resume-session:resume-claude`, and the same pattern for the others) for explicit `skill_view` loads.
+They are also registered as plugin skills (`resume-session:resume-claude`, and the same pattern for the others). Hermes lists those next to the installed ones, and the CLI, TUI and desktop offer them as `/resume-session:resume-claude`.
 
 ---
 
@@ -236,7 +248,7 @@ cd hermes-plugin-resume-session
 pytest tests
 ```
 
-Tests load the plugin as a package the way Hermes does, assert the six-tool surface, compact-vs-full show behavior, and the 60-character skill description budget. The suite does not need live Claude/Codex/Cursor data for the structural checks. Show tests that need a real session skip gracefully when that cwd has none.
+Run it in a Python environment that has Hermes 1.1.0 or later, `pytest` and `pyyaml`. Tests load the plugin as a package the way Hermes does, assert the six-tool surface, the terminal commands, compact-vs-full show behavior, and the 60-character skill description budget. They use a made-up session in an empty home folder and never read your own.
 
 Install a local checkout without going through GitHub:
 
@@ -248,7 +260,7 @@ Debug discovery with `HERMES_PLUGINS_DEBUG=1 hermes plugins list`.
 
 ### Dependencies
 
-None beyond Hermes. No `pip_dependencies` in the manifest.
+None beyond Hermes. No `python_dependencies` in the manifest.
 
 ### Layout
 
@@ -257,7 +269,7 @@ hermes-plugin-resume-session/
   plugin.yaml
   __init__.py
   handlers.py schemas.py runtime.py reader.py cli.py
-  skill_install.py
+  sdk_tools.py skill_install.py
   scripts/session_reader.py
   skills/resume-{claude,codex,cursor}/SKILL.md
   tests/
@@ -281,4 +293,4 @@ Foreign transcripts can contain anything a past agent wrote or fetched. Treat th
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). A port of the Grok `resume-claude`, `resume-codex` and `resume-cursor` skills.

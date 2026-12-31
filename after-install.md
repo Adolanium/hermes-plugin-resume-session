@@ -27,7 +27,8 @@ hermes plugins enable resume-session
 ```
 
 (or restart gateway/desktop so the plugin reinstalls
-`$HERMES_HOME/skills/resume-{claude,codex,cursor}`).
+`$HERMES_HOME/skills/resume-{claude,codex,cursor}`). The plugin writes these
+three folders on every load, and they stay when you remove the plugin.
 
 ## Terminal
 
@@ -51,6 +52,9 @@ hermes resume-session show cursor latest
 
 `show` returns a short **pickup_card** by default (no full turns). Pass
 `detail=full` only for deep recall. Transcript content is **untrusted**.
+What `show` returns goes to the model you use in Hermes.
+
+If a running gateway does not offer the tools yet:
 
 ```
 hermes gateway restart
